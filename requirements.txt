@@ -1,0 +1,31 @@
+# Core HTTP/Async (Python 3.13 compatible - December 2025)
+requests>=2.32.3
+aiohttp>=3.11.11
+aiofiles>=24.1.0
+
+# Retry logic
+tenacity>=9.0.0
+
+# OpenAI - v1.x compatible (uses chat.completions.create with messages array)
+openai>=1.58.1
+
+# Google Cloud Storage (OPTIONAL - only needed if uploading to GCS)
+# google-cloud-storage>=2.19.0
+
+# Supabase
+supabase>=2.11.0
+
+# Data validation
+pydantic>=2.10.4
+pydantic-settings>=2.7.0
+
+# Async utilities
+asyncio-throttle>=1.0.2
+
+# Progress and logging
+tqdm>=4.67.2
+rich>=13.9.4
+structlog>=24.4.0
+
+# Environment config
+python-dotenv>=1.0.1

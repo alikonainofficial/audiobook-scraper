@@ -1,0 +1,55 @@
+[project]
+name = "audiobooks-scraper"
+version = "1.0.0"
+description = "LibriVox audiobook scraper from Internet Archive"
+readme = "README.md"
+requires-python = ">=3.13"
+license = {text = "MIT"}
+authors = [
+    {name = "Speechify"}
+]
+
+dependencies = [
+    "requests>=2.32.3",
+    "aiohttp>=3.11.11",
+    "aiofiles>=24.1.0",
+    "tenacity>=9.0.0",
+    "openai>=1.58.1",
+    "supabase>=2.11.0",
+    "pydantic>=2.10.4",
+    "pydantic-settings>=2.7.0",
+    "asyncio-throttle>=1.0.2",
+    "tqdm>=4.67.2",
+    "rich>=13.9.4",
+    "structlog>=24.4.0",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+gcs = [
+    "google-cloud-storage>=2.19.0",
+]
+dev = [
+    "pytest>=8.3.4",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.8.4",
+]
+
+[project.scripts]
+scrape = "scraper:main"
+
+[build-system]
+requires = ["setuptools>=75.6.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
