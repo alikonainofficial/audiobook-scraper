@@ -3,6 +3,7 @@
 from __future__ import annotations
 import asyncio
 import argparse
+import logging
 import sys
 from typing import Optional
 
@@ -24,15 +25,12 @@ from clients.supabase_client import SupabaseClient
 # Configure structured logging
 structlog.configure(
     processors=[
-        structlog.stdlib.filter_by_level,
-        structlog.stdlib.add_logger_name,
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso"),
         structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,
-        structlog.processors.JSONRenderer(),
+        structlog.dev.ConsoleRenderer(),
     ],
-    wrapper_class=structlog.stdlib.BoundLogger,
+    wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
     context_class=dict,
     logger_factory=structlog.PrintLoggerFactory(),
     cache_logger_on_first_use=True,
@@ -48,12 +46,14 @@ class LibriVoxScraper:
     def __init__(
         self,
         max_books: int = 150,
+        offset: int = 0,
         dry_run: bool = False,
         skip_download: bool = False,
         skip_db: bool = False,
     ):
         self.settings = get_settings()
         self.max_books = max_books
+        self.offset = offset
         self.dry_run = dry_run
         self.skip_download = skip_download
         self.skip_db = skip_db
@@ -70,7 +70,7 @@ class LibriVoxScraper:
     async def run(self):
         """Run the scraper."""
         console.print("\n[bold blue]LibriVox Audiobook Scraper[/bold blue]")
-        console.print(f"Target: {self.max_books} books")
+        console.print(f"Target: {self.max_books} books (offset: {self.offset})")
         console.print(f"Dry run: {self.dry_run}")
         console.print(f"Skip download: {self.skip_download}")
         console.print(f"Skip DB: {self.skip_db}")
@@ -134,7 +134,9 @@ class LibriVoxScraper:
         ) as progress:
             task = progress.add_task("[cyan]Processing books...", total=self.max_books)
 
-            async for item in ia_client.fetch_top_books(max_books=self.max_books):
+            async for item in ia_client.fetch_top_books(
+                max_books=self.max_books, offset=self.offset
+            ):
                 self.stats["books_found"] += 1
 
                 try:
@@ -146,15 +148,15 @@ class LibriVoxScraper:
                     # Fetch full metadata
                     metadata = await ia_client.fetch_item_metadata(item.identifier)
 
-                    # Generate ISBN
+                    # Generate ISBN and UUID (used for both id and document_id)
                     isbn = ScrapedBook.generate_isbn(item.identifier)
+                    record_id = AudiobookRecord.generate_uuid(item.identifier)
 
-                    # Check if already exists in DB
-                    document_id = f"{self.settings.document_id_prefix}{isbn}"
-                    if supabase and supabase.check_exists(document_id):
+                    # Check if already exists in DB (by ISBN)
+                    if supabase and supabase.get_by_isbn(isbn):
                         logger.info(
                             "Book already exists, skipping",
-                            document_id=document_id,
+                            isbn=isbn,
                             title=item.title,
                         )
                         self.stats["books_skipped"] += 1
@@ -178,13 +180,13 @@ class LibriVoxScraper:
                     chapter_urls = []
                     for i, mp3 in enumerate(metadata.mp3_files, 1):
                         url = ia_client.get_download_url(item.identifier, mp3.name)
-                        chapter_title = mp3.title or f"Chapter {i}"
-                        # For local files, the content_uri points to local path
-                        # This can be updated to GCS URIs if you upload manually later
+                        chapter_title = mp3.title or f"Track {i}"
+                        # content_uri uses GCS path format (files uploaded separately)
+                        gcs_uri = f"gs://{self.settings.gcs_bucket}/{self.settings.gcs_base_path}/{isbn}/{isbn}-{i}.mp3"
                         chapters.append(
                             {
                                 "title": chapter_title,
-                                "content_uri": f"{self.settings.local_output_dir}/{isbn}/{isbn}-{i}.mp3",
+                                "content_uri": gcs_uri,
                                 "duration_seconds": mp3.duration_seconds,
                             }
                         )
@@ -219,12 +221,17 @@ class LibriVoxScraper:
                     #     if cover_uri:
                     #         self.stats["covers_uploaded"] += 1
 
+                    # Get the source URL for this book
+                    source_url = f"{self.settings.ia_base_url}/details/{item.identifier}"
+
                     # Build audiobook record
                     record = self._build_record(
                         item=item,
                         metadata=metadata,
                         enriched=enriched,
                         isbn=isbn,
+                        record_id=record_id,
+                        source_url=source_url,
                         chapters=chapters,
                     )
 
@@ -260,20 +267,21 @@ class LibriVoxScraper:
         metadata,
         enriched: dict,
         isbn: str,
+        record_id: str,
+        source_url: str,
         chapters: list,
     ) -> AudiobookRecord:
         """Build an AudiobookRecord from scraped data."""
-        document_id = f"{self.settings.document_id_prefix}{isbn}"
-
-        # Build thumbnails - using local paths for now
-        # Update these paths if you manually upload to GCS later
+        # Build thumbnails - public GCS bucket URL
         thumbnails = None
         if metadata.cover_image:
-            base_path = f"{self.settings.local_output_dir}/{isbn}"
+            cover_url = (
+                f"https://storage.googleapis.com/{self.settings.gcs_covers_bucket}/{isbn}.jpg"
+            )
             thumbnails = {
-                "large": f"{base_path}/{isbn}.jpg",
-                "preview": f"{base_path}/{isbn}.jpg",
-                "thumbnail": f"{base_path}/{isbn}.jpg",
+                "large": cover_url,
+                "preview": cover_url,
+                "thumbnail": cover_url,
             }
 
         # Build sales specs (free for public domain)
@@ -290,9 +298,9 @@ class LibriVoxScraper:
             },
         }
 
-        # Build enrichments
+        # Build enrichments (matching expected schema)
         enrichments = None
-        if item.avg_rating or item.num_reviews:
+        if item.avg_rating or item.num_reviews or item.downloads:
             enrichments = {
                 "source": "internet_archive",
                 "ratingsCount": item.num_reviews,
@@ -312,8 +320,9 @@ class LibriVoxScraper:
                 series_positions = {enriched["series_name"]: enriched["series_position"]}
 
         return AudiobookRecord(
-            document_id=document_id,
-            document_name=f"projects/radiant/databases/(default)/documents/publicCatalog/{document_id}",
+            id=record_id,
+            document_id=record_id,  # Same as id
+            document_name=None,  # Not needed for public domain books
             title=enriched.get("title_cleaned") or item.title,
             display_name=enriched.get("title_cleaned") or item.title,
             author=enriched.get("author_cleaned") or item.author,
@@ -321,7 +330,7 @@ class LibriVoxScraper:
             language_code=language_code,
             publication_year=metadata.year,
             type="audiobook",
-            uri=f"speechify/product/audiobook/{document_id}",
+            uri=source_url,  # Internet Archive source URL
             description_html=enriched.get("description_cleaned") or metadata.description,
             narrator=enriched.get("narrator"),
             supplier=self.settings.supplier_name,
@@ -343,6 +352,7 @@ class LibriVoxScraper:
             visibility_specs={"search": "PUBLIC"},
             series_names=series_names,
             series_positions=series_positions,
+            is_public=True,
             operation="INSERT",
         )
 
@@ -373,6 +383,12 @@ def main():
         type=int,
         default=150,
         help="Maximum number of books to scrape (default: 150)",
+    )
+    parser.add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        help="Number of books to skip (for resuming from a previous run)",
     )
     parser.add_argument(
         "--dry-run",
@@ -415,6 +431,7 @@ def main():
 
     scraper = LibriVoxScraper(
         max_books=args.max_books,
+        offset=args.offset,
         dry_run=args.dry_run,
         skip_download=args.skip_download,
         skip_db=args.skip_db,

@@ -1,7 +1,6 @@
 """Supabase client for storing audiobook metadata."""
 
 from __future__ import annotations
-import json
 from typing import Optional, List
 from supabase import create_client, Client
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -49,16 +48,8 @@ class SupabaseClient:
         Returns:
             Inserted record data
         """
+        # Supabase Python client handles dict/list serialization for JSONB columns
         data = record.to_supabase_dict()
-
-        # Convert chapters list to JSON string if present
-        if data.get("chapters"):
-            data["chapters"] = json.dumps(data["chapters"])
-
-        # Convert other JSONB fields
-        for field in ["sales_specs", "enrichments", "thumbnails", "visibility_specs", "attributes", "series_positions"]:
-            if data.get(field):
-                data[field] = json.dumps(data[field])
 
         logger.info(
             "Inserting audiobook",
@@ -66,11 +57,7 @@ class SupabaseClient:
             title=record.title,
         )
 
-        result = (
-            self.client.table("audiobooks")
-            .insert(data)
-            .execute()
-        )
+        result = self.client.table("audiobooks").insert(data).execute()
 
         logger.info(
             "Inserted audiobook successfully",
@@ -92,16 +79,8 @@ class SupabaseClient:
         Returns:
             Upserted record data
         """
+        # Supabase Python client handles dict/list serialization for JSONB columns
         data = record.to_supabase_dict()
-
-        # Convert chapters list to JSON string if present
-        if data.get("chapters"):
-            data["chapters"] = json.dumps(data["chapters"])
-
-        # Convert other JSONB fields
-        for field in ["sales_specs", "enrichments", "thumbnails", "visibility_specs", "attributes", "series_positions"]:
-            if data.get(field):
-                data[field] = json.dumps(data[field])
 
         logger.info(
             "Upserting audiobook",
@@ -109,11 +88,7 @@ class SupabaseClient:
             title=record.title,
         )
 
-        result = (
-            self.client.table("audiobooks")
-            .upsert(data, on_conflict="document_id")
-            .execute()
-        )
+        result = self.client.table("audiobooks").upsert(data, on_conflict="id").execute()
 
         logger.info(
             "Upserted audiobook successfully",
@@ -122,21 +97,17 @@ class SupabaseClient:
 
         return result.data[0] if result.data else {}
 
-    def check_exists(self, document_id: str) -> bool:
-        """Check if an audiobook with the given document_id exists.
+    def check_exists_by_isbn(self, isbn: str) -> bool:
+        """Check if an audiobook with the given ISBN exists.
 
         Args:
-            document_id: The document ID to check
+            isbn: The ISBN to check
 
         Returns:
             True if exists, False otherwise
         """
         result = (
-            self.client.table("audiobooks")
-            .select("document_id")
-            .eq("document_id", document_id)
-            .limit(1)
-            .execute()
+            self.client.table("audiobooks").select("isbn13").eq("isbn13", isbn).limit(1).execute()
         )
 
         return len(result.data) > 0
@@ -169,13 +140,7 @@ class SupabaseClient:
         Returns:
             Record data or None if not found
         """
-        result = (
-            self.client.table("audiobooks")
-            .select("*")
-            .eq("isbn13", isbn)
-            .limit(1)
-            .execute()
-        )
+        result = self.client.table("audiobooks").select("*").eq("isbn13", isbn).limit(1).execute()
 
         return result.data[0] if result.data else None
 
@@ -206,30 +171,13 @@ class SupabaseClient:
         Returns:
             List of inserted record data
         """
-        all_data = []
-        for record in records:
-            data = record.to_supabase_dict()
-
-            # Convert chapters list to JSON string if present
-            if data.get("chapters"):
-                data["chapters"] = json.dumps(data["chapters"])
-
-            # Convert other JSONB fields
-            for field in ["sales_specs", "enrichments", "thumbnails", "visibility_specs", "attributes", "series_positions"]:
-                if data.get(field):
-                    data[field] = json.dumps(data[field])
-
-            all_data.append(data)
+        # Supabase Python client handles dict/list serialization for JSONB columns
+        all_data = [record.to_supabase_dict() for record in records]
 
         logger.info("Batch inserting audiobooks", count=len(records))
 
-        result = (
-            self.client.table("audiobooks")
-            .insert(all_data)
-            .execute()
-        )
+        result = self.client.table("audiobooks").insert(all_data).execute()
 
         logger.info("Batch insert completed", inserted=len(result.data) if result.data else 0)
 
         return result.data if result.data else []
-

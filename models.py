@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, computed_field
 from datetime import datetime
 from typing import Any, Optional
 import hashlib
+import uuid
 
 
 class Chapter(BaseModel):
@@ -209,7 +210,21 @@ class InternetArchiveMetadata(BaseModel):
     def mp3_files(self) -> list[InternetArchiveFile]:
         """Get original MP3 files sorted by track number."""
         mp3s = [f for f in self.files if f.is_original_mp3]
-        return sorted(mp3s, key=lambda x: int(x.track) if x.track else 0)
+
+        def parse_track(track) -> int:
+            """Parse track number which might be '1', '1/12', or similar."""
+            if not track:
+                return 0
+            track_str = str(track)
+            # Handle "1/12" format (track 1 of 12)
+            if "/" in track_str:
+                track_str = track_str.split("/")[0]
+            try:
+                return int(track_str)
+            except (ValueError, TypeError):
+                return 0
+
+        return sorted(mp3s, key=lambda x: parse_track(x.track))
 
     @property
     def cover_image(self) -> Optional[InternetArchiveFile]:
@@ -229,18 +244,19 @@ class InternetArchiveMetadata(BaseModel):
 class AudiobookRecord(BaseModel):
     """Model matching the Supabase audiobooks table schema."""
 
-    # Required fields
-    document_id: str
+    # Required fields - id and document_id use the same UUID
+    id: str  # UUID string (primary key)
+    document_id: str  # Same as id
     title: str
 
     # Optional text fields
-    document_name: Optional[str] = None
+    document_name: Optional[str] = None  # Left null for public domain books
     display_name: Optional[str] = None
     author: Optional[str] = None
     isbn13: Optional[str] = None
     language_code: Optional[str] = None
     type: str = "audiobook"
-    uri: Optional[str] = None
+    uri: Optional[str] = None  # Source URL where audiobook was downloaded from
     description_html: Optional[str] = None
     author_biography: Optional[str] = None
     narrator: Optional[str] = None
@@ -283,6 +299,17 @@ class AudiobookRecord(BaseModel):
 
     # Boolean
     from_product_collection: Optional[bool] = None
+    is_public: bool = True  # True for all public domain books
+
+    @staticmethod
+    def generate_uuid(identifier: str) -> str:
+        """Generate a deterministic UUID from the Internet Archive identifier.
+
+        Uses UUID v5 with a namespace to ensure the same identifier always
+        produces the same UUID. This UUID is used for both id and document_id.
+        """
+        namespace = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")  # URL namespace
+        return str(uuid.uuid5(namespace, f"internet-archive:{identifier}"))
 
     @computed_field
     @property
@@ -323,4 +350,3 @@ class ScrapedBook(BaseModel):
         # Take first 10 characters and convert to digits
         numeric_hash = "".join(str(int(c, 16) % 10) for c in hash_digest[:10])
         return f"979{numeric_hash}"
-

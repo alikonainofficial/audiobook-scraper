@@ -23,12 +23,19 @@ class Settings(BaseSettings):
     # Local file storage (default output directory)
     local_output_dir: Path = Path("publicdomain")
 
-    # Google Cloud Storage (OPTIONAL - only needed for GCS upload)
-    # These are kept for backwards compatibility with gcs_uploader.py
-    gcs_bucket_name: Optional[str] = None
-    gcs_project_id: Optional[str] = None
-    gcs_base_path: str = "publicdomain/eaudio"
-    google_application_credentials: Optional[str] = None
+    # Google Cloud Storage paths (for generating URIs - files are uploaded separately)
+    # All files go to: gs://radiantprod-processed-books/librivox/eaudio/{isbn}/
+    gcs_bucket: str = "radiantprod-processed-books"
+    gcs_base_path: str = "librivox/eaudio"
+
+    # Public bucket for cover images
+    gcs_covers_bucket: str = "radiantprod-book-covers"
+
+    # Local directory for cover images (separate from book files)
+    local_covers_dir: Path = Path("cover-images")
+
+    # Firebase/Firestore project name for document_name field
+    firestore_project: str = "speechifymobile"
 
     # OpenAI
     openai_api_key: str
@@ -47,7 +54,7 @@ class Settings(BaseSettings):
     ia_search_endpoint: str = "/services/search/beta/page_production/"
 
     # Document ID prefix for public domain books
-    document_id_prefix: str = "pd_eaudio_"
+    document_id_prefix: str = "pr_eaudio_"
 
     # Supplier name for public domain books
     supplier_name: str = "librivox"

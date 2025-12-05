@@ -46,9 +46,7 @@ class InternetArchiveClient:
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=2, max=10),
     )
-    async def _fetch_collection_page(
-        self, page: int, hits_per_page: int
-    ) -> dict:
+    async def _fetch_collection_page(self, page: int, hits_per_page: int) -> dict:
         """Fetch a single page of the LibriVox collection."""
         url = f"{self.settings.ia_base_url}{self.settings.ia_search_endpoint}"
         params = {
@@ -67,12 +65,13 @@ class InternetArchiveClient:
             return await response.json()
 
     async def fetch_top_books(
-        self, max_books: int, exclude_collections: bool = True
+        self, max_books: int, offset: int = 0, exclude_collections: bool = True
     ) -> AsyncIterator[InternetArchiveItem]:
         """Fetch top downloaded books from LibriVox collection.
 
         Args:
             max_books: Maximum number of books to fetch
+            offset: Number of books to skip before yielding (for resumption)
             exclude_collections: Whether to exclude collection items
 
         Yields:
@@ -81,6 +80,7 @@ class InternetArchiveClient:
         hits_per_page = self.settings.hits_per_page
         page = 1
         fetched = 0
+        skipped = 0
         seen_titles: set[str] = set()
 
         while fetched < max_books:
@@ -139,6 +139,16 @@ class InternetArchiveClient:
 
                 seen_titles.add(title_normalized)
 
+                # Skip books until we've passed the offset
+                if skipped < offset:
+                    skipped += 1
+                    logger.debug(
+                        "Skipping book (offset)",
+                        count=skipped,
+                        identifier=fields.get("identifier"),
+                    )
+                    continue
+
                 item = InternetArchiveItem(
                     identifier=fields.get("identifier", ""),
                     title=fields.get("title", ""),
@@ -190,9 +200,7 @@ class InternetArchiveClient:
             response.raise_for_status()
             data = await response.json()
 
-        files = [
-            InternetArchiveFile(**f) for f in data.get("files", [])
-        ]
+        files = [InternetArchiveFile(**f) for f in data.get("files", [])]
 
         return InternetArchiveMetadata(
             metadata=data.get("metadata", {}),
@@ -238,4 +246,3 @@ async def test_client():
 
 if __name__ == "__main__":
     asyncio.run(test_client())
-

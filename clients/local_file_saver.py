@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import aiohttp
 import aiofiles
 from pathlib import Path
@@ -19,8 +20,9 @@ class LocalFileSaver:
     """Downloads and saves audiobook files to local filesystem.
 
     Files are saved in the structure:
-        {output_dir}/{isbn}/{isbn}-{chapter}.mp3
+        {output_dir}/{isbn}/{isbn}-1.mp3
         {output_dir}/{isbn}/{isbn}.jpg
+        {covers_dir}/{isbn}.jpg (separate folder for covers)
     """
 
     def __init__(self, session: Optional[aiohttp.ClientSession] = None):
@@ -28,14 +30,20 @@ class LocalFileSaver:
         self._session = session
         self._owns_session = session is None
         self._output_dir: Path = Path(self.settings.local_output_dir)
+        self._covers_dir: Path = Path(self.settings.local_covers_dir)
 
     async def __aenter__(self):
         if self._session is None:
             self._session = aiohttp.ClientSession()
 
-        # Ensure output directory exists
+        # Ensure output directories exist
         self._output_dir.mkdir(parents=True, exist_ok=True)
-        logger.info("Initialized local file saver", output_dir=str(self._output_dir))
+        self._covers_dir.mkdir(parents=True, exist_ok=True)
+        logger.info(
+            "Initialized local file saver",
+            output_dir=str(self._output_dir),
+            covers_dir=str(self._covers_dir),
+        )
 
         return self
 
@@ -131,17 +139,22 @@ class LocalFileSaver:
     ) -> Path:
         """Download and save a cover image.
 
+        Saves to both:
+        - {output_dir}/{isbn}/{isbn}.jpg (with book files)
+        - {covers_dir}/{isbn}.jpg (separate covers folder)
+
         Args:
             source_url: URL to download the image from
             isbn: Book ISBN for naming
 
         Returns:
-            Path to the saved file
+            Path to the saved file in the book directory
         """
         dest_path = self._get_cover_path(isbn)
+        covers_path = self._covers_dir / f"{isbn}.jpg"
 
-        # Check if already exists
-        if dest_path.exists():
+        # Check if already exists in both locations
+        if dest_path.exists() and covers_path.exists():
             logger.info(
                 "Cover already exists locally, skipping",
                 isbn=isbn,
@@ -149,9 +162,15 @@ class LocalFileSaver:
             )
             return dest_path
 
-        await self._download_file(source_url, dest_path)
+        # Download to book directory
+        if not dest_path.exists():
+            await self._download_file(source_url, dest_path)
+            logger.info("Saved cover to book dir", isbn=isbn, path=str(dest_path))
 
-        logger.info("Saved cover locally", isbn=isbn, path=str(dest_path))
+        # Copy to covers directory
+        if not covers_path.exists():
+            shutil.copy2(dest_path, covers_path)
+            logger.info("Saved cover to covers dir", isbn=isbn, path=str(covers_path))
 
         return dest_path
 
