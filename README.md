@@ -54,24 +54,27 @@ audiobooks-scraper/
 - Supabase project with an `audiobooks` table (optional)
 - Google Cloud service account with Storage Admin permissions (optional, for GCS upload)
 
-### 1. Clone & Create Virtual Environment
+### 1. Install Dependencies
+
+**Using uv (recommended):**
 
 ```bash
 cd audiobooks-scraper
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+uv sync
 ```
 
-### 2. Install Dependencies
+**Or using pip:**
 
 ```bash
+cd audiobooks-scraper
+python3 -m venv .venv
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-# Optional: Install GCS support
-pip install google-cloud-storage>=2.19.0
 ```
 
-### 3. Configure Environment
+Optional: Install GCS support with `uv sync --extra gcs` or `pip install google-cloud-storage>=2.19.0`
+
+### 2. Configure Environment
 
 ```bash
 cp env.template .env
@@ -91,7 +94,7 @@ SUPABASE_KEY=your-supabase-service-key
 LOCAL_OUTPUT_DIR=publicdomain
 ```
 
-### 4. Supabase Table Schema (Optional)
+### 3. Supabase Table Schema (Optional)
 
 The scraper expects an `audiobooks` table if not using `--skip-db`. Key columns:
 
@@ -118,7 +121,7 @@ The scraper expects an `audiobooks` table if not using `--skip-db`. Key columns:
 ### Basic Run
 
 ```bash
-python scraper.py
+uv run python scraper.py
 ```
 
 Scrapes up to 150 books (default), saves files locally, inserts to Supabase.
@@ -126,12 +129,13 @@ Scrapes up to 150 books (default), saves files locally, inserts to Supabase.
 ### CLI Options
 
 ```bash
-python scraper.py --help
+uv run python scraper.py --help
 ```
 
 | Flag              | Description                                            |
 | ----------------- | ------------------------------------------------------ |
 | `--max-books N`   | Limit to N books (default: 150)                        |
+| `--offset N`      | Skip first N books (for resuming a previous run)       |
 | `--dry-run`       | No downloads, no DB writes—just logs what would happen |
 | `--skip-download` | Skip file downloads                                    |
 | `--skip-db`       | Skip Supabase inserts                                  |
@@ -141,16 +145,19 @@ python scraper.py --help
 
 ```bash
 # Test run without any side effects
-python scraper.py --max-books 5 --dry-run
+uv run python scraper.py --max-books 5 --dry-run
 
 # Scrape metadata only (no downloads)
-python scraper.py --max-books 50 --skip-download
+uv run python scraper.py --max-books 50 --skip-download
 
 # Full production run (local storage + Supabase)
-python scraper.py --max-books 500
+uv run python scraper.py --max-books 500
+
+# Resume from book 50, scrape next 100
+uv run python scraper.py --max-books 100 --offset 50
 
 # Metadata enrichment only (no storage, no DB)
-python scraper.py --max-books 100 --skip-download --skip-db
+uv run python scraper.py --max-books 100 --skip-download --skip-db
 ```
 
 ## Configuration Reference
